@@ -1,8 +1,8 @@
 import type { Env } from "../env";
-import { all, logEvent, one, run } from "../lib/db";
+import { all, audit, logEvent, one, run, type Actor } from "../lib/db";
 import { derToRaw, importSpki, keyLookupHash, normalizeKey, signToken, verifyEs256Raw } from "../lib/crypto";
 import { hit, peek } from "../lib/ratelimit";
-import { b64Decode, b64urlDecode, hex, HttpError, nowIso, randomBytes, sha256, sha256Hex, utf8 } from "../lib/util";
+import { b64Decode, b64urlDecode, b64urlEncode, hex, HttpError, nowIso, randomBytes, sha256, sha256Hex, utf8 } from "../lib/util";
 import { effectiveStatus, type LicenseRow } from "./licenses";
 
 export type Op = "activate" | "verify" | "deactivate" | "transfer-request" | "transfer-claim";
@@ -61,7 +61,7 @@ function assertUsable(lic: LicenseRow) {
 }
 
 /** Signed offline certificate. Lifetime certificates carry no end: temporary offline periods can never invalidate them. */
-export async function issueCertificate(env: Env, lic: LicenseRow, product: any, deviceId: string) {
+export async function issueCertificate(env: Env, lic: LicenseRow, product: any, deviceId: string, opts: { offlineAssisted?: boolean } = {}) {
   const now = Math.floor(Date.now() / 1000);
   const payload: Record<string, unknown> = {
     lid: lic.id, pid: lic.product_id, did: deviceId, type: lic.license_type, iat: now, rev: lic.revision,
@@ -73,7 +73,13 @@ export async function issueCertificate(env: Env, lic: LicenseRow, product: any, 
     const graceDays = payload.offline ? product.offline_grace_days : 3;
     const until = Math.min(exp ?? Infinity, now + graceDays * 86400);
     payload.exp = exp; payload.valid_until = until; payload.refresh_after = now + Math.max(1, Math.floor(graceDays / 2)) * 86400;
-  }
+    if (opts.offlineAssisted) {
+      // No phone-home exists for these installs: the certificate runs to the license end (renewal = a new certificate issued centrally).
+      payload.offline_assisted = true; payload.offline = true;
+      if (exp !== null) payload.valid_until = exp;
+      delete payload.refresh_after;
+    }
+  } else if (opts.offlineAssisted) payload.offline_assisted = true;
   return { certificate: await signToken(env, payload, "SMH-CERT"), kid: env.HUB_SIGNING_KID };
 }
 
@@ -178,4 +184,50 @@ export async function status(env: Env, key: string, productId: string, ip: strin
 // ---- admin-side device operations ----
 export async function listDevices(env: Env, licenseId: string) {
   return all(env.DB, "SELECT id, license_id, product_id, label, app_version, status, activated_at, last_verified_at, deactivated_at FROM devices WHERE license_id = ? ORDER BY activated_at DESC", licenseId);
+}
+
+
+// ---------------------------------------------------------------- assisted offline activation (apps that have no internet permission)
+export const REQUEST_PREFIX = "SMH-ACT1";
+
+/** Request code shown by the app: SMH-ACT1.<b64url SPKI>.<6-char checksum>. Contains only a PUBLIC key. */
+export async function encodeActivationRequest(spkiB64: string): Promise<string> {
+  const spki = b64Decode(spkiB64);
+  return `${REQUEST_PREFIX}.${b64urlEncode(spki)}.${b64urlEncode(await sha256(spki)).slice(0, 6)}`;
+}
+export async function decodeActivationRequest(code: string): Promise<{ spkiB64: string; deviceId: string }> {
+  const parts = code.replace(/\s+/g, "").split(".");
+  const bad = () => new HttpError(400, "invalid_request", "Invalid activation request code");
+  if (parts.length !== 3 || parts[0] !== REQUEST_PREFIX) throw bad();
+  let spki: Uint8Array;
+  try { spki = b64urlDecode(parts[1]); } catch { throw bad(); }
+  if (b64urlEncode(await sha256(spki)).slice(0, 6) !== parts[2]) throw bad(); // catches typos / truncated copy-paste
+  const spkiB64 = btoa(String.fromCharCode(...spki));
+  try { await importSpki(spkiB64); } catch { throw bad(); }
+  return { spkiB64, deviceId: await deviceIdOf(spkiB64) };
+}
+
+/**
+ * Owner-side activation for a device that cannot reach the Hub. The owner verifies the customer, pastes the request code, and receives a certificate
+ * bound to that device key. Counts against the device limit exactly like an online activation; re-issuing for the same device (renewal) is free.
+ */
+export async function issueOfflineCertificate(env: Env, actor: Actor, licenseId: string, requestCode: string, reason?: string) {
+  const lic = await one<LicenseRow>(env.DB, "SELECT * FROM licenses WHERE id = ?", licenseId);
+  if (!lic) throw new HttpError(404, "license_not_found");
+  assertUsable(lic);
+  const product = (await one<any>(env.DB, "SELECT * FROM products WHERE id = ?", lic.product_id))!;
+  if (product.status !== "active") throw new HttpError(409, "product_inactive");
+  const { spkiB64, deviceId } = await decodeActivationRequest(requestCode);
+  const ts = nowIso();
+  const existing = await one<any>(env.DB, "SELECT status FROM devices WHERE license_id = ? AND id = ?", licenseId, deviceId);
+  if (existing?.status !== "active") {
+    const res = await run(env.DB, "UPDATE licenses SET activation_count = activation_count + 1, updated_at = ? WHERE id = ? AND (max_devices = 0 OR activation_count < max_devices)", ts, licenseId);
+    if (!res.meta.changes) throw new HttpError(409, "device_limit_reached", "Device limit reached. Release the old device first (the customer's previous phone), then issue again.");
+    if (existing) await run(env.DB, "UPDATE devices SET status = 'active', activated_at = ?, last_verified_at = ?, deactivated_at = NULL, label = 'offline-assisted' WHERE license_id = ? AND id = ?", ts, ts, licenseId, deviceId);
+    else await run(env.DB, "INSERT INTO devices (id, license_id, product_id, public_key_spki_b64, label, status, activated_at, last_verified_at) VALUES (?,?,?,?, 'offline-assisted', 'active', ?, ?)", deviceId, licenseId, lic.product_id, spkiB64, ts, ts);
+  }
+  await audit(env.DB, actor, "license.offline_certificate", "license", licenseId, { deviceId, reason, reissue: existing?.status === "active" });
+  await logEvent(env.DB, { licenseId, deviceId, productId: lic.product_id, event: "admin_offline_certificate", detail: { by: actor.email, reason } });
+  const fresh = (await one<LicenseRow>(env.DB, "SELECT * FROM licenses WHERE id = ?", licenseId))!;
+  return { device_id: deviceId, ...(await issueCertificate(env, fresh, product, deviceId, { offlineAssisted: true })), expires_at: fresh.expires_at };
 }

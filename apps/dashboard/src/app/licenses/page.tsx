@@ -8,7 +8,7 @@ function Licenses() {
   const [items, setItems] = useState<any[]>([]); const [total, setTotal] = useState(0); const [products, setProducts] = useState<any[]>([]); const [customers, setCustomers] = useState<any[]>([]);
   const [q, setQ] = useState(""); const [product, setProduct] = useState(""); const [status, setStatus] = useState(""); const [legacy, setLegacy] = useState(""); const [offset, setOffset] = useState(0);
   const [err, setErr] = useState<string | null>(null); const [ok, setOk] = useState<string | null>(null);
-  const [gen, setGen] = useState<any | null>(null); const [issued, setIssued] = useState<{ id: string; key: string }[] | null>(null); const [detail, setDetail] = useState<any | null>(null);
+  const [off, setOff] = useState<any | null>(null); const [gen, setGen] = useState<any | null>(null); const [issued, setIssued] = useState<{ id: string; key: string }[] | null>(null); const [detail, setDetail] = useState<any | null>(null);
   const qs = useCallback((extra = "") => { const p = new URLSearchParams(); if (q) p.set("q", q); if (product) p.set("product", product); if (status) p.set("status", status); if (legacy) p.set("legacy", legacy); return p.toString() + extra; }, [q, product, status, legacy]);
   const load = useCallback(() => api("GET", `/api/admin/licenses?${qs(`&limit=25&offset=${offset}`)}`).then((r) => { setItems(r.items); setTotal(r.total); }).catch((e) => setErr(e.message)), [qs, offset]);
   useEffect(() => { load(); }, [load]);
@@ -31,6 +31,11 @@ function Licenses() {
   };
   const exportCsv = async () => {
     try { const csv = await api<string>("GET", `/api/admin/licenses/export?${qs()}`); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "licenses.csv"; a.click(); } catch (e: any) { setErr(e.message); }
+  };
+  const issueOffline = async () => {
+    setErr(null);
+    try { const r = await api("POST", `/api/admin/licenses/${off.id}/offline-certificate`, { activation_request: off.request.trim(), identity_verified: off.verified, reason: off.reason || undefined }); setOff({ ...off, cert: r.certificate }); openDetail(off.id); load(); }
+    catch (e: any) { setErr(e.message); }
   };
   const reveal = async (id: string) => { if (!confirm("Reveal the license key? This is recorded in the audit log.")) return; try { const r = await api("POST", `/api/admin/licenses/${id}/reveal-key`); setIssued([{ id, key: r.license_key }]); } catch (e: any) { setErr(e.message); } };
 
@@ -58,10 +63,19 @@ function Licenses() {
       <label>Notes<input value={gen.notes ?? ""} onChange={(e) => setGen({ ...gen, notes: e.target.value })} /></label>
       <button onClick={generate}>Generate</button></div></Modal>}
 
-    {issued && <Modal title={issued.length > 1 ? `${issued.length} license keys` : "License key"} onClose={() => setIssued(null)}>
+    {issued && <Modal top title={issued.length > 1 ? `${issued.length} license keys` : "License key"} onClose={() => setIssued(null)}>
       <p className="muted">Copy now. The key is stored encrypted; only a super admin can reveal it again, and each reveal is audited.</p>
       <div className="form">{issued.map((i) => <div className="key" key={i.id}>{i.key}</div>)}</div>
       <div className="row" style={{ marginTop: 12 }}><button onClick={() => navigator.clipboard?.writeText(issued.map((i) => i.key).join("\n"))}>Copy</button></div></Modal>}
+
+    {off && <Modal top title="Offline activation (app without internet)" onClose={() => setOff(null)}><div className="form">
+      <p className="muted">The customer shows the app's <b>activation request code</b> (starts with SMH-ACT1). Verify the customer first. The certificate you create works only on that device. Re-issuing for the same device (e.g. after a renewal) does not use another device slot.</p>
+      <label>Activation request code<textarea value={off.request} onChange={(e) => setOff({ ...off, request: e.target.value, cert: undefined })} placeholder="SMH-ACT1.…" /></label>
+      <label>Reason / how the customer was verified<input value={off.reason} onChange={(e) => setOff({ ...off, reason: e.target.value })} placeholder="e.g. invoice INV-123 and phone call" /></label>
+      <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={off.verified} onChange={(e) => setOff({ ...off, verified: e.target.checked })} /> I verified this customer</label>
+      {!off.cert && <button disabled={!off.verified || off.request.trim().length < 20} onClick={issueOffline}>Create certificate</button>}
+      {off.cert && <><p className="muted">Send this to the customer (message, email or file). They paste it in the app's License screen.</p><div className="key" style={{ fontSize: 11 }}>{off.cert}</div>
+        <div className="row"><button onClick={() => navigator.clipboard?.writeText(off.cert)}>Copy</button></div></>}</div></Modal>}
 
     {detail && <Modal title="License" onClose={() => setDetail(null)}>
       <p><b>{detail.license.product_id}</b> · ••••{detail.license.key_hint.slice(-4)} <Badge s={detail.license.status} /></p>
@@ -71,6 +85,7 @@ function Licenses() {
         {can(me.role, "support") && detail.license.stored_status === "suspended" && <button className="ghost sm" onClick={() => act(detail.license.id, "reinstate")}>Reinstate</button>}
         {can(me.role, "admin") && detail.license.license_type !== "lifetime" && <button className="ghost sm" onClick={() => act(detail.license.id, "renew", { months: Number(prompt("Extend by how many months?", "12")) || 12 })}>Renew</button>}
         {can(me.role, "admin") && <button className="ghost sm" onClick={() => { const id = prompt("Customer id to transfer to (see Customers page)"); if (id) act(detail.license.id, "transfer", { to_customer_id: id }); }}>Transfer</button>}
+        {can(me.role, "admin") && detail.license.stored_status === "active" && <button className="ghost sm" onClick={() => setOff({ id: detail.license.id, request: "", verified: false, reason: "" })}>Offline activation</button>}
         {can(me.role, "super_admin") && <button className="ghost sm" onClick={() => reveal(detail.license.id)}>Reveal key</button>}
         {can(me.role, "super_admin") && detail.license.stored_status !== "revoked" && <button className="danger sm" onClick={() => act(detail.license.id, "revoke", { reason: prompt("Reason?") || undefined }, "Revoking is FINAL and cannot be undone. Continue?")}>Revoke</button>}
       </div>

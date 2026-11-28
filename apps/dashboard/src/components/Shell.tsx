@@ -35,7 +35,7 @@ export function Msg({ error, ok }: { error?: string | null; ok?: string | null }
   return <div className={`msg ${error ? "err" : "ok"}`} role={error ? "alert" : "status"}>{error ?? ok}</div>;
 }
 export const Badge = ({ s }: { s: string }) => <span className={`badge b-${s}`}>{s}</span>;
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (<div className="modal" onClick={onClose}><div className="card" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
+export function Modal({ title, onClose, children, top }: { title: string; onClose: () => void; children: React.ReactNode; top?: boolean }) {
+  return (<div className="modal" style={top ? { zIndex: 20 } : undefined} onClick={onClose}><div className="card" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
     <div className="row" style={{ justifyContent: "space-between" }}><h2>{title}</h2><button className="ghost sm" onClick={onClose}>Close</button></div>{children}</div></div>);
 }

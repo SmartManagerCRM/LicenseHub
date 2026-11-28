@@ -56,9 +56,15 @@ Roles: `viewer < support < admin < super_admin`.
 | Lifecycle | `POST /licenses/:id/suspend` `reinstate` (support); `renew` `transfer` (admin); `revoke` (super_admin, **final**); `PATCH /licenses/:id` max devices (admin) | see left |
 | Keys | `POST /licenses/:id/reveal-key` (audited) | super_admin |
 | Devices | `POST /licenses/:id/devices/:deviceId/deactivate` | support |
+| Offline activation | `POST /licenses/:id/offline-certificate {activation_request, identity_verified:true, reason?}` → `{device_id, certificate}` | admin |
 | Audit | `GET /audit?kind=license\|activations\|migration` | admin |
 | Migration | `GET /migration/inventory\|batches\|batches/:id` (admin); `POST /migration/import`; `POST /migration/batches/:id/rollback` | super_admin |
 | Admins | `GET|POST /admins`; `PATCH /admins/:id` | super_admin |
 | Signing keys | `POST /signing-keys` (public key only) | super_admin |
 
 License keys are never returned by list/detail/export endpoints (masked `••••ABCD`). They are stored AES-256-GCM encrypted (retrievable by a super admin, audited) and looked up by HMAC-SHA256 with a server pepper.
+
+## Assisted offline activation (apps without internet permission)
+Request code shown by the app: `SMH-ACT1.<base64url SPKI>.<first 6 chars of base64url(sha256(SPKI))>` (public key only; checksum catches typos/truncation, whitespace is ignored).
+The certificate is the same format as above plus `offline_assisted:true`. For subscriptions `valid_until == exp` and there is no `refresh_after`: the owner re-issues the certificate after a renewal.
+Errors: `license_suspended|revoked|expired`, `device_limit_reached` (release the customer's old device first), `invalid_request` (bad code), `403` below admin.

@@ -145,4 +145,27 @@ class SdkTest {
         val sent = Json.parseToJsonElement(http.calls.last().second).jsonObject
         assertEquals("ABCD-EFGH-JKMN", s(sent, "transfer_code")); assertEquals("claim", s(sent, "step"))
     }
+
+    @Test fun `offline activation request code is identical to the one the Hub decodes`() {
+        assertEquals(s(fx, "offlineRequest"), LicenseClient(cfg, key, MemStore(), FakeHttp { _, _ -> err(500, "x") }).offlineActivationRequest())
+    }
+    @Test fun `assisted offline activation - import the seller's certificate with no network at all`() {
+        val i = info("offlineAssisted"); val clock = FakeClock(i.issuedAt + 60); val store = MemStore()
+        val http = FakeHttp { _, _ -> throw IOException("this app has no internet") }
+        val c = LicenseClient(cfg, key, store, http, clock)
+        assertEquals(LicenseState.NotActivated, c.state())
+        val st = c.importCertificate(" " + cert("offlineAssisted").chunked(40).joinToString("\n") + " ")  // copy/paste whitespace tolerated
+        assertTrue(st is LicenseState.Valid && !st.refreshRecommended, "was $st")
+        assertTrue(http.calls.isEmpty())
+        assertTrue(c.verifyOnline() is LicenseState.Valid) // nothing to verify online: certificate stays the license, no crash, no network
+        assertTrue(http.calls.isEmpty())
+        clock.now = i.licenseEndsAt!! + 1                  // runs to the license end, then expires (renewal = new certificate)
+        assertTrue(c.state() is LicenseState.Expired)
+    }
+    @Test fun `import refuses wrong device, wrong product, tampered and older certificates`() {
+        val c = LicenseClient(cfg, key, MemStore(), FakeHttp { _, _ -> err(500, "x") }, FakeClock(info("lifetime").issuedAt + 5))
+        for (n in listOf("otherDevice", "otherProduct", "tampered")) assertFailsWith<HubError.BadCertificate>(n) { c.importCertificate(cert(n)) }
+        assertFailsWith<HubError.BadCertificate> { c.importCertificate("garbage") }
+        assertTrue(c.state() is LicenseState.NotActivated)
+    }
 }

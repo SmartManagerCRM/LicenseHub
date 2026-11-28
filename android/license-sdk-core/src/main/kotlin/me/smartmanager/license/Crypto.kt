@@ -40,6 +40,7 @@ internal object Crypto {
 
 /** Canonical request proof shared with the Hub: signs operation, product, time and the license key hash with the device key. */
 object Proof {
+    const val REQUEST_PREFIX = "SMH-ACT1"
     /** Hub keys are case-insensitive and whitespace-tolerant; legacy tokens are used verbatim minus whitespace. */
     fun normalizeKey(raw: String): String {
         val t = raw.filter { !it.isWhitespace() }

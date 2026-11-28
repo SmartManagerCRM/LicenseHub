@@ -24,3 +24,20 @@ Classes: **A** direct API · **B** compatibility adapter · **C** keep existing 
 Original token stored verbatim (encrypted) · signature re-verified from the stored token · license id · lifetime stays lifetime (no expiry) · fixed-term keeps its exact end date and is **not**
 extended/auto-renewed · expired stays expired · first-use → unlimited devices (0), device/tenant-bound → 1 · customer name/ref · product association · source batch & import date · audit entry.
 What it can **not** know: device activations that happened offline on phones (never reported anywhere).
+
+## Option A app updates (decided; NOT yet applied: needs your go-ahead per app)
+Goal: after the update the app accepts **Hub certificates in addition to its legacy license**, and the Hub becomes its only issuer. Nothing is removed.
+
+**Common to Installments and WhatsApp-shoot** (both are Kotlin; their license logic is already pure JVM, so `license-sdk-core` can be added as a dependency):
+1. Embed the Hub **public** signing key(s) (`kid` → SPKI). No secret, no new permission. **INTERNET stays absent** (their privacy promise is preserved).
+2. Show the SDK's `offlineActivationRequest()` code on the existing activation screen (next to today's request code) and add a field to paste a certificate → `importCertificate()`.
+3. Effective state = **valid if EITHER the legacy license verifies (unchanged code path) OR a Hub certificate is Valid**. Legacy licenses therefore behave exactly as before; this is purely additive.
+4. Keep `allowBackup=false`/Keystore binding as is; the Hub certificate is bound to the same installation key the app already creates.
+5. Release checklist: legacy sample licenses still activate (existing tests), new Hub certificate activates, wrong-device/wrong-product/tampered certificates refused, lifetime never lapses, clock-rollback guard unchanged, upgrade over an installed legacy license keeps it.
+
+**Installments:** Hub device id = sha256(public key)[0..32] of a Keystore key (the app today uses a Keystore-wrapped secret → `deviceId`); add a small Keystore EC key for the Hub request, or reuse WSS's approach. Hub product id `smartmanager-installments`.
+**WhatsApp-shoot:** it already has a Keystore EC P-256 installation key and an activation request code (`WSR1`); reuse that key for `SMH-ACT1` so one installation key serves both. Product id `com.smartmanager.whatsappshoot.lifetime`. Stop codes (`WSC1`) keep working for legacy licenses; for Hub certificates revocation is "don't re-issue" (certificates for lifetime licenses cannot be revoked offline: the same limit as today, documented).
+**Video Funnel:** already server-verified: Worker adds a Hub check with local fallback (see table above).
+**Personal-AI:** adopt SDK directly (not shipped), rotate dev key first.
+
+What the owner does day to day after the update: Hub dashboard → create license → customer sends request code → Licenses → Manage → *Offline activation* → send certificate.

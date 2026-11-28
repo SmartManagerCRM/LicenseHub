@@ -48,6 +48,33 @@ class LicenseClient(
         return s
     }
 
+    // ------------------------------------------------------------------ assisted offline activation
+    /**
+     * For apps that have no internet permission. Show this code to the customer; they send it to the seller, who issues a certificate for it in the
+     * License Hub dashboard (after verifying the customer). It contains only this installation's PUBLIC key.
+     */
+    fun offlineActivationRequest(): String {
+        val spki = keys.publicKeySpki()
+        return "${Proof.REQUEST_PREFIX}.${B64.url(spki)}.${B64.url(Crypto.sha256(spki)).take(6)}"
+    }
+
+    /** Imports a certificate issued by the seller. Verified offline against the embedded public key; must match this product and this device. */
+    fun importCertificate(certificate: String): LicenseState {
+        val cert = certificate.filter { !it.isWhitespace() }
+        when (val p = verifier.parse(cert)) {
+            is CertificateVerifier.Parsed.Bad -> throw HubError.BadCertificate(p.reason.name)
+            is CertificateVerifier.Parsed.Ok -> Unit
+        }
+        // Never let an older certificate replace a newer one for the same license (renewals only move forward).
+        val cur = store.get(K_CERT)?.let { verifier.parse(it) as? CertificateVerifier.Parsed.Ok }?.info
+        val neu = (verifier.parse(cert) as CertificateVerifier.Parsed.Ok).info
+        if (cur != null && cur.licenseId == neu.licenseId && neu.issuedAt < cur.issuedAt) throw HubError.BadCertificate("older than the installed certificate")
+        store.put(K_CERT, cert); store.remove(K_BLOCK)
+        val now = clock.nowEpochSeconds()
+        if (now > (store.get(K_SEEN)?.toLongOrNull() ?: 0L)) store.put(K_SEEN, now.toString())
+        return state()
+    }
+
     // ------------------------------------------------------------------ online operations
     fun activate(licenseKey: String, transferCode: String? = null): LicenseState {
         val (path, extra) = if (transferCode == null) "activate" to "" else "transfer" to transferCode.uppercase().filter { !it.isWhitespace() }
@@ -62,7 +89,8 @@ class LicenseClient(
 
     /** Contact the Hub, replace the stored certificate. Network failure leaves the cached certificate (offline use continues). */
     fun verifyOnline(): LicenseState {
-        val key = store.get(K_KEY) ?: return LicenseState.NotActivated
+        // An offline-assisted install has a certificate but no stored key: there is nothing to verify online, the certificate is the license.
+        val key = store.get(K_KEY) ?: return state()
         try {
             accept(call("verify", "verify", key), key)
         } catch (e: HubError.Network) {

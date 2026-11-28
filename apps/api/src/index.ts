@@ -160,6 +160,13 @@ add("PATCH", "/api/admin/licenses/:id", async (c) => {
 });
 add("POST", "/api/admin/licenses/:id/reveal-key", async (c) => { const a = need(c, "license.reveal"); return json({ license_key: await lic.revealKey(c.env, a, c.params[0]) }); });
 
+// assisted offline activation (apps with no internet permission)
+add("POST", "/api/admin/licenses/:id/offline-certificate", async (c) => {
+  const a = need(c, "license.offline_cert"), b = await readJson(c.req);
+  if (b.identity_verified !== true) throw new HttpError(400, "invalid_request", "Confirm that you verified the customer (identity_verified: true)");
+  return json(await act.issueOfflineCertificate(c.env, a, c.params[0], reqStr(b, "activation_request", { min: 20, max: 600 }), str(b, "reason", { optional: true, max: 500 })));
+});
+
 // devices
 add("POST", "/api/admin/licenses/:id/devices/:did/deactivate", async (c) => {
   const a = need(c, "device.manage");

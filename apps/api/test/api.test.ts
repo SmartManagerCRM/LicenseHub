@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Client, Device, loginAs, makeEnv, verifyCertificate, ShimDB, MIGRATION_DOWN, MIGRATION_UP } from "./helpers";
 import type { Env } from "../src/env";
+import { encodeActivationRequest } from "../src/services/activation";
 
 let env: Awaited<ReturnType<typeof makeEnv>>;
 let root: Client;
@@ -409,5 +410,75 @@ describe("API security", () => {
     env._db.raw.prepare("UPDATE licenses SET expires_at='2020-01-01T00:00:00.000Z' WHERE id=?").run(exp.license.id);
     const s = (await root.call("GET", "/api/admin/dashboard")).data;
     expect(s).toMatchObject({ products: 2, licenses: 3, active: 2, expired: 1, suspended: 0, activations: 0 });
+  });
+});
+
+describe("assisted offline activation (apps without internet permission)", () => {
+  const offline = (c: Client, licenseId: string, request: string, extra: Record<string, unknown> = { identity_verified: true }) =>
+    c.call("POST", `/api/admin/licenses/${licenseId}/offline-certificate`, { activation_request: request, ...extra });
+
+  it("issues a device-bound certificate with no end for lifetime licenses; verifiable with the public key only", async () => {
+    const { license } = await issue(SMI, { license_type: "lifetime" });
+    const d = await Device.create();
+    const r = await offline(root, license.id, await encodeActivationRequest(d.spki));
+    expect(r.status).toBe(200);
+    const cert = (await verifyCertificate(r.data.certificate, env.signingPublicSpki))!;
+    expect(cert).toMatchObject({ pid: SMI, did: d.id, type: "lifetime", offline_assisted: true });
+    expect(cert.valid_until).toBeUndefined(); expect(cert.exp).toBeUndefined();
+    expect((await root.call("GET", `/api/admin/licenses/${license.id}`)).data.license.activation_count).toBe(1);
+  });
+  it("subscription certificate runs to the license end (no phone-home exists), with no refresh prompt", async () => {
+    const { license } = await issue(SMI, { license_type: "annual" });
+    const d = await Device.create();
+    const cert = (await verifyCertificate((await offline(root, license.id, await encodeActivationRequest(d.spki))).data.certificate, env.signingPublicSpki))!;
+    expect(cert.valid_until).toBe(cert.exp); expect(cert.refresh_after).toBeUndefined();
+  });
+  it("renewal = re-issue for the same device: new expiry, device count unchanged", async () => {
+    const { license } = await issue(SMI, { license_type: "monthly" });
+    const d = await Device.create(), req = await encodeActivationRequest(d.spki);
+    const first = (await verifyCertificate((await offline(root, license.id, req)).data.certificate, env.signingPublicSpki))!;
+    await root.call("POST", `/api/admin/licenses/${license.id}/renew`, { months: 12 });
+    const second = (await verifyCertificate((await offline(root, license.id, req)).data.certificate, env.signingPublicSpki))!;
+    expect(second.exp).toBeGreaterThan(first.exp); expect(second.rev).toBe(2);
+    expect((await root.call("GET", `/api/admin/licenses/${license.id}`)).data.license.activation_count).toBe(1);
+  });
+  it("respects the device limit; replacing a phone = release the old device, then issue for the new one", async () => {
+    const { license } = await issue(SMI);
+    const a = await Device.create(), b = await Device.create();
+    await offline(root, license.id, await encodeActivationRequest(a.spki));
+    const blocked = await offline(root, license.id, await encodeActivationRequest(b.spki));
+    expect(blocked.status).toBe(409); expect(blocked.data.error).toBe("device_limit_reached");
+    await root.call("POST", `/api/admin/licenses/${license.id}/devices/${a.id}/deactivate`, { reason: "lost phone, identity verified" });
+    expect((await offline(root, license.id, await encodeActivationRequest(b.spki))).status).toBe(200);
+  });
+  it("requires explicit customer-verification confirmation and admin role; every issue is audited", async () => {
+    const { license } = await issue(SMI);
+    const req = await encodeActivationRequest((await Device.create()).spki);
+    expect((await offline(root, license.id, req, {})).status).toBe(400);
+    expect((await offline(await loginAs(env, "support"), license.id, req)).status).toBe(403);
+    expect((await offline(await loginAs(env, "viewer"), license.id, req)).status).toBe(403);
+    expect((await offline(await loginAs(env, "admin"), license.id, req, { identity_verified: true, reason: "invoice INV-1 checked" })).status).toBe(200);
+    expect(JSON.stringify((await root.call("GET", "/api/admin/audit?kind=license")).data)).toContain("license.offline_certificate");
+  });
+  it("rejects malformed, truncated or altered request codes", async () => {
+    const { license } = await issue(SMI);
+    const good = await encodeActivationRequest((await Device.create()).spki);
+    for (const bad of ["garbage-garbage-garbage-garbage", good.slice(0, -3), good.replace(/\.[^.]+$/, ".AAAAAA"), "SMH-ACT1.AAAA.BBBBBB"]) expect((await offline(root, license.id, bad)).status).toBe(400);
+    expect((await offline(root, license.id, ` ${good.slice(0, 20)}\n${good.slice(20)} `)).status).toBe(200); // copy/paste whitespace is tolerated
+  });
+  it("suspended, revoked and expired licenses cannot get certificates", async () => {
+    const req = await encodeActivationRequest((await Device.create()).spki);
+    const s = await issue(SMI), r = await issue(SMI), e = await issue(SMI, { license_type: "monthly" });
+    await root.call("POST", `/api/admin/licenses/${s.license.id}/suspend`, {}); await root.call("POST", `/api/admin/licenses/${r.license.id}/revoke`, {});
+    env._db.raw.prepare("UPDATE licenses SET expires_at='2020-01-01T00:00:00.000Z' WHERE id=?").run(e.license.id);
+    expect((await offline(root, s.license.id, req)).data.error).toBe("license_suspended");
+    expect((await offline(root, r.license.id, req)).data.error).toBe("license_revoked");
+    expect((await offline(root, e.license.id, req)).data.error).toBe("license_expired");
+  });
+  it("the device is then also known to the Hub: an online verify with the same key works if the app later gets internet", async () => {
+    const { license, key } = await issue(SMI);
+    const d = await Device.create();
+    await offline(root, license.id, await encodeActivationRequest(d.spki));
+    expect((await api().call("POST", "/api/v1/license/verify", await d.body("verify", key, SMI))).status).toBe(200);
   });
 });

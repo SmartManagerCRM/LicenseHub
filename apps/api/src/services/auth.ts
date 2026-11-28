@@ -11,7 +11,7 @@ const RANK: Record<Role, number> = { viewer: 1, support: 2, admin: 3, super_admi
 export const PERMS = {
   "dashboard.read": "viewer", "license.read": "viewer", "customer.read": "viewer", "product.read": "viewer", "device.read": "viewer",
   "license.suspend": "support", "device.manage": "support", "customer.write": "admin",
-  "license.create": "admin", "license.renew": "admin", "license.transfer": "admin", "license.export": "admin", "license.limits": "admin",
+  "license.create": "admin", "license.offline_cert": "admin", "license.renew": "admin", "license.transfer": "admin", "license.export": "admin", "license.limits": "admin",
   "product.update": "admin", "migration.read": "admin", "audit.read": "admin",
   "license.revoke": "super_admin", "license.reveal": "super_admin", "product.create": "super_admin", "admin.manage": "super_admin",
   "migration.run": "super_admin", "keys.manage": "super_admin",
