@@ -1,0 +1,13 @@
+node_modules/
+.wrangler/
+.dev.vars
+*.pem
+*.key
+*.pk8
+*.smkey
+*.sqlite
+dist/
+.next/
+out/
+backups/
+.env*

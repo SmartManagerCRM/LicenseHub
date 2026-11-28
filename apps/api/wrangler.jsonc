@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "smartmanager-license-hub-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "smartmanager-license-hub",
+      // Filled in after the database is created (NOT yet created; see docs/DEPLOYMENT.md).
+      "database_id": "REPLACE_AFTER_CREATING_DATABASE",
+      "migrations_dir": "../../migrations"
+    }
+  ],
+  "vars": {
+    "ALLOWED_ORIGIN": "https://licenses.smartmanager.me",
+    "PASSWORD_HASH_ITERATIONS": "100000"
+  }
+  // Secrets (wrangler secret put, never committed):
+  //   HUB_MASTER_KEY           base64 32 bytes: AES-GCM encryption of stored license keys
+  //   HUB_KEY_PEPPER           base64 32 bytes: HMAC pepper for license key lookup hashes
+  //   HUB_SIGNING_PRIVATE_JWK  ES256 private JWK (JSON): signs new-format licenses and offline certificates
+  //   HUB_SIGNING_KID          key id of the active signing key
+  //   BOOTSTRAP_TOKEN          one-time token to create the first super admin
+}

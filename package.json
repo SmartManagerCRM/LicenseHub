@@ -1,0 +1,9 @@
+{
+  "name": "smartmanager-license-hub",
+  "private": true,
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "test": "npm -w apps/api test",
+    "typecheck": "npm -w apps/api run typecheck"
+  }
+}
