@@ -17,4 +17,4 @@ Central, reusable licensing for every SmartManager application, built to **prese
 npm install && npm test                                   # API: 84 tests
 cd android && gradle :license-sdk-core:test               # SDK: 17 tests (needs network for Maven Central)
 ```
-**Status:** Phase 2 (build) complete for the API, dashboard and SDK core. **Nothing is deployed and no Cloudflare resource has been created.** Phases 3+ (import, pilot) need your backups and go-ahead.
+**Status:** Hub API, dashboard, SDK core, WSS integration and Video Funnel pilot are built and tested. The Hub's D1 database exists and is migrated and seeded; **the Hub Worker/Pages are not deployed** (no Cloudflare login in the build session) and **no real license has been imported yet**. See `docs/PILOT_RUNBOOK.md`.

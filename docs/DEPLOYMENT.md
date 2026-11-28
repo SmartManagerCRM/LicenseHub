@@ -1,6 +1,14 @@
-# Deployment (nothing here has been run against your Cloudflare account)
+# Deployment
 
-Review each step. No Cloudflare resource has been created by the build so far. `wrangler.jsonc` contains a placeholder `database_id`.
+## Current state (2026-11-28)
+| Item | State |
+|---|---|
+| D1 `smartmanager-license-hub` (`9c4cbd6f-6784-474f-bcef-cae68068838f`) | **Created**, migration 0001 applied and recorded in `d1_migrations`, **4 products seeded**, 0 licenses, 0 admins |
+| Hub API Worker | **Not deployed**: the build session has no Cloudflare login (wrangler not authenticated) |
+| Secrets | **Not set** (must be generated and stored by you; step 1) |
+| Dashboard (Pages) / domain `licenses.smartmanager.me` | **Not deployed** |
+
+Steps 2 is therefore already done; do steps 1, 3 and 4 from a machine where `wrangler login` works (or with `CLOUDFLARE_API_TOKEN` set).
 
 ## 0. Prerequisites
 Node 22+, `npm install` at the repo root, a Cloudflare account, and the domain `smartmanager.me` in it (for `licenses.smartmanager.me`).
@@ -13,7 +21,7 @@ Prints the secrets once. Store each with `npx wrangler secret put NAME` from `ap
 **Back up `HUB_MASTER_KEY` and `HUB_KEY_PEPPER` offline.** The master key decrypts stored license keys; the pepper is required for every key lookup.
 `HUB_SIGNING_PRIVATE_JWK` is the Hub's signing key. Keep a sealed offline copy. The *public* half goes into every app (see INTEGRATION_*.md).
 
-## 2. Create the database (reviewed, not yet done)
+## 2. Database (ALREADY DONE for production; shown for other environments)
 ```bash
 cd apps/api
 npx wrangler d1 create smartmanager-license-hub        # copy the returned id into wrangler.jsonc
