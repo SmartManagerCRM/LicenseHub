@@ -9,8 +9,8 @@
     {
       "binding": "DB",
       "database_name": "smartmanager-license-hub",
-      // Filled in after the database is created (NOT yet created; see docs/DEPLOYMENT.md).
-      "database_id": "REPLACE_AFTER_CREATING_DATABASE",
+      // Created 2026-11-28 via the Cloudflare connector; migration 0001 applied and recorded in d1_migrations; 4 products seeded.
+      "database_id": "9c4cbd6f-6784-474f-bcef-cae68068838f",
       "migrations_dir": "../../migrations"
     }
   ],

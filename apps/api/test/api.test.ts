@@ -134,6 +134,18 @@ describe("activation & product isolation", () => {
     expect((await api().call("POST", "/api/v1/license/activate", await d.body("activate", key, SMI, {}, { ts: Math.floor(Date.now() / 1000) - 3600 }))).data.error).toBe("stale_request");
     expect((await api().call("POST", "/api/v1/license/activate", await d.body("activate", key, SMI, {}, { der: true }))).status).toBe(200);
   });
+  it("regression: a valid RAW signature whose first byte happens to be 0x30 is not mistaken for DER (was a 1-in-256 random rejection)", async () => {
+    const { key } = await issue(SMI);
+    const d = await Device.create();
+    const { proofMessage } = await import("../src/services/activation");
+    const { sign } = await import("node:crypto");
+    const ts = Math.floor(Date.now() / 1000), msg = await proofMessage("activate", SMI, ts, key);
+    let raw: Buffer | null = null;
+    for (let i = 0; i < 20000 && !raw; i++) { const s = sign("sha256", Buffer.from(msg), { key: d.priv, dsaEncoding: "ieee-p1363" }); if (s[0] === 0x30) raw = s; }
+    expect(raw, "could not produce a 0x30-leading signature").not.toBeNull();
+    const body = { license_key: key, product_id: SMI, device_public_key: d.spki, ts, signature: Buffer.from(raw!).toString("base64url") };
+    expect((await api().call("POST", "/api/v1/license/activate", body)).status).toBe(200);
+  });
   it("an operation proof cannot be reused as another operation (activate proof != deactivate)", async () => {
     const { key } = await issue(SMI);
     const d = await Device.create();

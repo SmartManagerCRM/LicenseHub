@@ -40,15 +40,21 @@ async function resolve(env: Env, op: Op, r: ClientRequest, ip: string, extra = "
   if (!lic || lic.product_id !== productId) { await fail(lic ? "product_mismatch" : "unknown_key", lic?.id); throw INVALID(); }
 
   // Proof of possession of the installation key: nothing is trusted from a plain client-side id.
-  let pub: CryptoKey, sig: Uint8Array;
+  let pub: CryptoKey, candidates: Uint8Array[];
   try {
     pub = await importSpki(r.device_public_key);
-    sig = b64urlDecode(r.signature);
-    if (sig[0] === 0x30) sig = derToRaw(sig) ?? new Uint8Array(0);
+    const sig = b64urlDecode(r.signature);
+    // Raw r||s is exactly 64 bytes; ASN.1 DER (what Android's SHA256withECDSA emits) is variable length and starts with 0x30.
+    // A raw signature can ALSO start with 0x30 (1 in 256), so the first byte alone is not a reliable discriminator: try every plausible reading.
+    candidates = [];
+    if (sig.length === 64) candidates.push(sig);
+    if (sig[0] === 0x30) { const raw = derToRaw(sig); if (raw) candidates.push(raw); }
+    if (!candidates.length) candidates.push(new Uint8Array(0));
   } catch { await fail("bad_device_key", lic.id); throw denied("invalid_request", 400, "Invalid device key or signature"); }
-  if (!(await verifyEs256Raw(pub, sig, await proofMessage(op, productId, r.ts, nkey, extra)))) {
-    await fail("bad_proof", lic.id); throw denied("invalid_signature", 403, "Device proof invalid");
-  }
+  const msg = await proofMessage(op, productId, r.ts, nkey, extra);
+  let proofOk = false;
+  for (const c of candidates) if (await verifyEs256Raw(pub, c, msg)) { proofOk = true; break; }
+  if (!proofOk) { await fail("bad_proof", lic.id); throw denied("invalid_signature", 403, "Device proof invalid"); }
   const product = (await one<any>(env.DB, "SELECT * FROM products WHERE id = ?", productId))!;
   if (product.status !== "active") throw denied("product_inactive", 403, "Product is not active");
   return { lic, product, deviceId: await deviceIdOf(r.device_public_key), ip, nkey };
