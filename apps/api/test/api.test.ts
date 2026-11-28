@@ -460,6 +460,13 @@ describe("assisted offline activation (apps without internet permission)", () =>
     expect((await offline(await loginAs(env, "admin"), license.id, req, { identity_verified: true, reason: "invoice INV-1 checked" })).status).toBe(200);
     expect(JSON.stringify((await root.call("GET", "/api/admin/audit?kind=license")).data)).toContain("license.offline_certificate");
   });
+  it("accepts WhatsApp-shoot's existing WSR1 request code (same layout and checksum): no new app screen needed", async () => {
+    const { license } = await issue(WSS);
+    const d = await Device.create();
+    const wsr1 = (await encodeActivationRequest(d.spki)).replace(/^SMH-ACT1/, "WSR1");
+    const r = await offline(root, license.id, wsr1);
+    expect(r.status).toBe(200); expect(r.data.device_id).toBe(d.id);
+  });
   it("rejects malformed, truncated or altered request codes", async () => {
     const { license } = await issue(SMI);
     const good = await encodeActivationRequest((await Device.create()).spki);

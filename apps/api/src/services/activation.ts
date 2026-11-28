@@ -189,6 +189,8 @@ export async function listDevices(env: Env, licenseId: string) {
 
 // ---------------------------------------------------------------- assisted offline activation (apps that have no internet permission)
 export const REQUEST_PREFIX = "SMH-ACT1";
+/** WhatsApp-shoot already shows `WSR1.<key>.<checksum>` (identical layout and checksum), so its customers need no new screen. */
+const ACCEPTED_REQUEST_PREFIXES = [REQUEST_PREFIX, "WSR1"];
 
 /** Request code shown by the app: SMH-ACT1.<b64url SPKI>.<6-char checksum>. Contains only a PUBLIC key. */
 export async function encodeActivationRequest(spkiB64: string): Promise<string> {
@@ -198,7 +200,7 @@ export async function encodeActivationRequest(spkiB64: string): Promise<string> 
 export async function decodeActivationRequest(code: string): Promise<{ spkiB64: string; deviceId: string }> {
   const parts = code.replace(/\s+/g, "").split(".");
   const bad = () => new HttpError(400, "invalid_request", "Invalid activation request code");
-  if (parts.length !== 3 || parts[0] !== REQUEST_PREFIX) throw bad();
+  if (parts.length !== 3 || !ACCEPTED_REQUEST_PREFIXES.includes(parts[0])) throw bad();
   let spki: Uint8Array;
   try { spki = b64urlDecode(parts[1]); } catch { throw bad(); }
   if (b64urlEncode(await sha256(spki)).slice(0, 6) !== parts[2]) throw bad(); // catches typos / truncated copy-paste
