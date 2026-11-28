@@ -11,3 +11,8 @@ dist/
 out/
 backups/
 .env*
+.gradle/
+build/
+local.properties
+.dev.vars
+*.tsbuildinfo

@@ -1,0 +1,8 @@
+# Copy to apps/api/.dev.vars (gitignored). Generate real-looking values with: node scripts/generate-hub-secrets.mjs
+HUB_MASTER_KEY=
+HUB_KEY_PEPPER=
+HUB_SIGNING_PRIVATE_JWK=
+HUB_SIGNING_KID=
+BOOTSTRAP_TOKEN=
+ALLOWED_ORIGIN=http://127.0.0.1:3000
+PASSWORD_HASH_ITERATIONS=100000

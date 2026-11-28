@@ -158,6 +158,14 @@ describe("device limits, deactivation and transfers", () => {
     expect(over.status).toBe(409); expect(over.data.error).toBe("device_limit_reached");
     expect((await root.call("GET", `/api/admin/licenses/${license.id}`)).data.license.activation_count).toBe(2);
   });
+  it("regression: one device can hold several licenses (other product, replacement license) without a 500", async () => {
+    const a = await issue(SMI), b = await issue(WSS), c = await issue(SMI);
+    const d = await Device.create();
+    expect((await api().call("POST", "/api/v1/license/activate", await d.body("activate", a.key, SMI))).status).toBe(200);
+    expect((await api().call("POST", "/api/v1/license/activate", await d.body("activate", b.key, WSS))).status).toBe(200);
+    expect((await api().call("POST", "/api/v1/license/activate", await d.body("activate", c.key, SMI))).status).toBe(200);
+    expect(env._db.raw.prepare("SELECT COUNT(*) n FROM devices").get()).toEqual({ n: 3 });
+  });
   it("device-initiated deactivation frees a slot", async () => {
     const { key } = await issue(SMI); // max 1
     const a = await Device.create(), b = await Device.create();

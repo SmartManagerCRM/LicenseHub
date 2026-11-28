@@ -1,0 +1,20 @@
+# SmartManager License Hub
+
+Central, reusable licensing for every SmartManager application, built to **preserve existing customers and licenses**: legacy licenses are imported and verified, never regenerated, extended, shortened or invalidated.
+
+| Path | What |
+|---|---|
+| `docs/audit/PHASE1_AUDIT_REPORT.md` | Audit of the existing licensing in all repositories |
+| `docs/DECISIONS.md` | Owner decisions D1–D7 (D7 open) |
+| `apps/api` | Cloudflare Worker REST API (TypeScript) + 76 automated tests |
+| `apps/dashboard` | Next.js Super Admin dashboard (static export for Cloudflare Pages) |
+| `migrations/` | D1 schema + reversible down migration |
+| `android/` | Kotlin SDK: `license-sdk-core` (JVM, tested) and `license-sdk-android` (not yet compiled) |
+| `docs/` | API, deployment, backup/rollback, integration guides |
+| `scripts/` | local secret generation, product seed SQL (reviewed, not auto-applied) |
+
+```bash
+npm install && npm test                                   # API: 76 tests
+cd android && gradle :license-sdk-core:test               # SDK: 14 tests (needs network for Maven Central)
+```
+**Status:** Phase 2 (build) complete for the API, dashboard and SDK core. **Nothing is deployed and no Cloudflare resource has been created.** Phases 3+ (import, pilot) need your backups and go-ahead.

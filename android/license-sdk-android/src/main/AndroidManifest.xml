@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The host app must declare INTERNET itself. Apps that promise "no internet" (e.g. Installments) must NOT adopt online mode
+         without a deliberate product decision; use CertificateVerifier offline-only (see docs/INTEGRATION_EXISTING_APPS.md). -->
+</manifest>

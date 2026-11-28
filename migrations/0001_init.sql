@@ -110,7 +110,7 @@ CREATE INDEX idx_licenses_status ON licenses(status);
 CREATE INDEX idx_licenses_issued ON licenses(issued_at);
 
 CREATE TABLE devices (
-  id TEXT PRIMARY KEY,                          -- SHA-256(device public key), hex, truncated 32
+  id TEXT NOT NULL,                             -- SHA-256(device public key), hex, truncated 32. Not unique alone: one phone can hold several licenses.
   license_id TEXT NOT NULL REFERENCES licenses(id),
   product_id TEXT NOT NULL REFERENCES products(id),
   public_key_spki_b64 TEXT NOT NULL,            -- installation key (Android Keystore), proof of possession
@@ -120,7 +120,7 @@ CREATE TABLE devices (
   activated_at TEXT NOT NULL,
   last_verified_at TEXT,
   deactivated_at TEXT,
-  UNIQUE (license_id, id)
+  PRIMARY KEY (license_id, id)
 );
 CREATE INDEX idx_devices_license ON devices(license_id);
 CREATE INDEX idx_devices_activated ON devices(activated_at);
