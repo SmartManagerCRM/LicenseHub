@@ -7,6 +7,8 @@ import * as lic from "./services/licenses";
 import * as cat from "./services/catalog";
 import * as mig from "./services/migration";
 import * as auth from "./services/auth";
+import { serveStatic } from "./static";
+import { FILES } from "./dashboard-assets.generated";
 
 type Ctx = { env: Env; req: Request; url: URL; ip: string; params: string[]; actor: Actor | null };
 type Handler = (c: Ctx) => Promise<Response>;
@@ -204,7 +206,7 @@ add("POST", "/api/admin/signing-keys", async (c) => {
 export async function handle(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
   try {
-    if (!url.pathname.startsWith("/api/")) return json({ error: "not_found" }, 404);
+    if (!url.pathname.startsWith("/api/")) return serveStatic(FILES, req.method, url.pathname) ?? json({ error: "not_found" }, 404);
     const ip = await ipHash(env, req);
     const match = routes.map((r) => ({ r, m: r.method === req.method ? url.pathname.match(r.re) : null })).find((x) => x.m);
     if (!match) {

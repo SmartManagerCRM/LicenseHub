@@ -1,14 +1,26 @@
 # Deployment
 
-## Current state (2026-11-28)
+## Current state (2026-11-30)
 | Item | State |
 |---|---|
-| D1 `smartmanager-license-hub` (`9c4cbd6f-6784-474f-bcef-cae68068838f`) | **Created**, migration 0001 applied and recorded in `d1_migrations`, **4 products seeded**, 0 licenses, 0 admins |
-| Hub API Worker | **Not deployed**: the build session has no Cloudflare login (wrangler not authenticated) |
-| Secrets | **Not set** (must be generated and stored by you; step 1) |
-| Dashboard (Pages) / domain `licenses.smartmanager.me` | **Not deployed** |
+| D1 `smartmanager-license-hub` (`9c4cbd6f-6784-474f-bcef-cae68068838f`) | Created, migration 0001 applied and recorded, 4 products seeded, Hub public signing key `52399f24` registered |
+| Hub API + dashboard | **Deployed**: https://smartmanager-license-hub-api.smartmanagers.workers.dev (dashboard embedded in the Worker, same origin) |
+| Secrets | Set on the Worker: `HUB_MASTER_KEY`, `HUB_KEY_PEPPER`, `BOOTSTRAP_TOKEN`, `HUB_SIGNING_KID`, `HUB_SIGNING_PRIVATE_JWK`. Backup file delivered to the owner (never committed) |
+| First super admin | **Not created yet** (owner does it once with `BOOTSTRAP_TOKEN`; see below) |
+| Custom domain `licenses.smartmanager.me` | **Not set up**: `smartmanager.me` is not in this Cloudflare account. Until it points at the Worker, `ALLOWED_ORIGIN` is the workers.dev URL |
 
-Steps 2 is therefore already done; do steps 1, 3 and 4 from a machine where `wrangler login` works (or with `CLOUDFLARE_API_TOKEN` set).
+Redeploy with `CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... ./scripts/deploy-hub.sh` (builds the dashboard, embeds it in the Worker bundle, deploys, restores the stub). The embedded approach avoids a separate asset upload.
+
+### Create the first admin (once)
+PowerShell, with your own password (min. 12 characters):
+```
+$u = "https://smartmanager-license-hub-api.smartmanagers.workers.dev"
+$body = @{ token = "<BOOTSTRAP_TOKEN from the backup file>"; email = "you@example.com"; password = "<your password>" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$u/api/admin/bootstrap" -ContentType "application/json" -Headers @{ "x-hub-csrf" = "1" } -Body $body
+```
+It refuses once any admin exists. Then sign in at the dashboard URL.
+
+Steps 1-4 below were executed on 2026-11-30 as described above; they remain here for other environments.
 
 ## 0. Prerequisites
 Node 22+, `npm install` at the repo root, a Cloudflare account, and the domain `smartmanager.me` in it (for `licenses.smartmanager.me`).

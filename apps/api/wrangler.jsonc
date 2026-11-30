@@ -15,7 +15,9 @@
     }
   ],
   "vars": {
-    "ALLOWED_ORIGIN": "https://licenses.smartmanager.me",
+    // The dashboard is embedded in the Worker bundle (scripts/embed-dashboard.mjs), so the cookie and CSRF origin check stay same-origin.
+    // Must equal the exact origin the dashboard is opened on. Change to https://licenses.smartmanager.me once that domain points at this Worker.
+    "ALLOWED_ORIGIN": "https://smartmanager-license-hub-api.smartmanagers.workers.dev",
     "PASSWORD_HASH_ITERATIONS": "100000"
   }
   // Secrets (wrangler secret put, never committed):
