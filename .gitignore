@@ -16,3 +16,6 @@ build/
 local.properties
 .dev.vars
 *.tsbuildinfo
+
+# secrets backups must never be committed
+*secrets-backup*

@@ -3,7 +3,7 @@
 ## Current state (2026-11-30)
 | Item | State |
 |---|---|
-| D1 `smartmanager-license-hub` (`9c4cbd6f-6784-474f-bcef-cae68068838f`) | Created, migration 0001 applied and recorded, 4 products seeded, Hub public signing key `52399f24` registered |
+| D1 `smartmanager-license-hub` (`9c4cbd6f-6784-474f-bcef-cae68068838f`) | Created, migration 0001 applied and recorded, 4 products seeded, Hub public signing key `f20955cc` registered (secrets were regenerated 2026-11-30 before any license existed; the earlier key `52399f24` was removed) |
 | Hub API + dashboard | **Deployed**: https://smartmanager-license-hub-api.smartmanagers.workers.dev (dashboard embedded in the Worker, same origin) |
 | Secrets | Set on the Worker: `HUB_MASTER_KEY`, `HUB_KEY_PEPPER`, `BOOTSTRAP_TOKEN`, `HUB_SIGNING_KID`, `HUB_SIGNING_PRIVATE_JWK`. Backup file delivered to the owner (never committed) |
 | First super admin | **Not created yet** (owner does it once with `BOOTSTRAP_TOKEN`; see below) |
